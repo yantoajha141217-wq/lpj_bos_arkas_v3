@@ -1,0 +1,12 @@
+<?php require_once 'auth.php'; require_login();
+$id=(int)($_GET['id']??0);
+$s=$db->prepare('SELECT * FROM foto_arsip WHERE id=?');$s->bind_param('i',$id);$s->execute();
+$a=$s->get_result()->fetch_assoc(); if(!$a)die('Arsip tidak ditemukan.');
+$s=$db->prepare('SELECT * FROM foto_arsip_foto WHERE arsip_id=? ORDER BY id');$s->bind_param('i',$id);$s->execute();
+$photos=$s->get_result()->fetch_all(MYSQLI_ASSOC);
+$pdf=isset($_GET['pdf']);
+?><!doctype html><html lang="id"><head><meta charset="utf-8"><title><?=h($a['judul'])?></title><style>@page{size:A4;margin:13mm}body{font-family:"Times New Roman",serif;font-size:12pt;color:#111;margin:0}.toolbar{position:sticky;top:0;background:#eef4ff;padding:9px;font-family:Arial,sans-serif}.toolbar button{padding:8px 13px;margin-right:5px}.paper{max-width:800px;margin:15px auto;text-align:center}.kop{display:flex;flex-direction:row;align-items:center;border-bottom:3px double #111;padding-bottom:8px}.logo{width:72px;height:72px;object-fit:contain}.koptext{flex:1;text-align:center}.koptext b{display:block;font-size:17px}.koptext div{font-size:11px}.title{text-align:center;font-weight:bold;font-size:17px;margin-top:18px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin:24px auto 0;justify-items:center;align-items:center;max-width:700px}.ph{display:flex;flex-direction:column;align-items:center}.ph img{width:100%;height:280px;object-fit:contain;border:1px solid #aaa;background:#fafafa;display:block;margin:0 auto}@media print{.no-print{display:none}.paper{margin:0;max-width:none}}</style></head><body<?=$pdf?' onload="window.print()"':''?>><div class="toolbar no-print"><button onclick="window.print()">🖨 Cetak / Simpan PDF</button><button onclick="location='foto_arsip.php'">← Kembali</button></div><div class="paper">
+<div class="kop"><?php $logoKiri=setting('logo_kiri');$logoKanan=setting('logo_kanan');if($logoKiri):?><img class="logo" src="uploads/logo/<?=h($logoKiri)?>"><?php endif;?><div class="koptext"><b><?=h(setting('nama_sekolah'))?></b><div><?=h(setting('kecamatan'))?></div><div><?=h(setting('kabupaten'))?></div><div><?=h(setting('alamat_sekolah'))?> <?=h(setting('telepon_sekolah'))?></div></div><?php if($logoKanan):?><img class="logo" src="uploads/logo/<?=h($logoKanan)?>"><?php endif;?></div>
+<h2 class="title"><?=h($a['judul'])?></h2>
+<div class="grid"><?php foreach($photos as $p):?><div class="ph"><img src="uploads/foto_arsip/<?=h($p['file_name'])?>"></div><?php endforeach;?></div>
+</div></body></html>

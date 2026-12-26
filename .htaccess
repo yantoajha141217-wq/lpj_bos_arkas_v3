@@ -1,0 +1,3 @@
+# Saat dibuka melalui Apache/XAMPP, gunakan aplikasi statis lebih dahulu.
+# Aplikasi PHP lama tetap dapat diakses langsung melalui index.php bila diperlukan.
+DirectoryIndex index.html index.php

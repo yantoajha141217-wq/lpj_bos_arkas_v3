@@ -1,0 +1,4 @@
+<?php require_once 'db.php';
+$db->query('CREATE TABLE IF NOT EXISTS foto_arsip (id INT AUTO_INCREMENT PRIMARY KEY, judul VARCHAR(255) NOT NULL, keterangan VARCHAR(500) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+$db->query('CREATE TABLE IF NOT EXISTS foto_arsip_foto (id INT AUTO_INCREMENT PRIMARY KEY, arsip_id INT NOT NULL, file_name VARCHAR(255) NOT NULL, original_name VARCHAR(255) NULL, uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, CONSTRAINT fk_fa FOREIGN KEY(arsip_id) REFERENCES foto_arsip(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+echo $db->error ? 'ERR: '.$db->error : 'OK';
