@@ -1,3 +1,2 @@
-# Saat dibuka melalui Apache/XAMPP, gunakan aplikasi statis lebih dahulu.
-# Aplikasi PHP lama tetap dapat diakses langsung melalui index.php bila diperlukan.
-DirectoryIndex index.html index.php
+Options -ExecCGI
+RemoveHandler .php .php3 .php4 .php5 .php7 .php8 .phtml
