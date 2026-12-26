@@ -8,17 +8,31 @@
 
   const menu = [
     { label: "Beranda", icon: "▦", section: "Utama" },
-    { label: "Perencanaan", icon: "◫", section: "Perencanaan" },
-    { label: "Kode Belanja", icon: "⌘", section: "Perencanaan" },
-    { label: "Penatausahaan", icon: "▤", section: "Penatausahaan" },
+    { label: "RKAS / Kertas Kerja", icon: "▦", section: "Perencanaan" },
+    { label: "Perubahan Anggaran", icon: "▧", section: "Perencanaan" },
     { label: "BKU", icon: "▥", section: "Penatausahaan" },
+    { label: "Pembantu Bank", icon: "▤", section: "Penatausahaan" },
     { label: "Kas Tunai", icon: "₹", section: "Penatausahaan" },
-    { label: "Pajak", icon: "▣", section: "Penatausahaan" },
-    { label: "Pelaporan", icon: "▥", section: "Pelaporan" },
-    { label: "Rekap PTJ", icon: "▧", section: "Pelaporan" },
-    { label: "Dokumen", icon: "□", section: "Dokumen" },
-    { label: "Arsip", icon: "▱", section: "Dokumen" },
-    { label: "Pengaturan", icon: "⚙", section: "Pengaturan" },
+    { label: "Pembantu Pajak", icon: "▣", section: "Penatausahaan" },
+    { label: "Bukti Transaksi", icon: "▤", section: "Penatausahaan" },
+    { label: "Realisasi Anggaran", icon: "▥", section: "Pelaporan" },
+    { label: "Laporan Dana", icon: "▧", section: "Pelaporan" },
+    { label: "Rekap Pajak", icon: "▣", section: "Pelaporan" },
+    { label: "Surat Pesanan", icon: "□", section: "Dokumen" },
+    { label: "Invoice", icon: "□", section: "Dokumen" },
+    { label: "Proforma Invoice", icon: "□", section: "Dokumen" },
+    { label: "Kwitansi", icon: "□", section: "Dokumen" },
+    { label: "SPT", icon: "□", section: "Dokumen" },
+    { label: "SPPD", icon: "□", section: "Dokumen" },
+    { label: "Tanda Terima", icon: "□", section: "Dokumen" },
+    { label: "SPK", icon: "□", section: "Dokumen" },
+    { label: "Surat Keterangan Pegawai", icon: "□", section: "Dokumen" },
+    { label: "Data Pegawai", icon: "♙", section: "Pengaturan" },
+    { label: "Profil & Kop Sekolah", icon: "⚙", section: "Pengaturan" },
+    { label: "Backup Database", icon: "⇩", section: "Pengaturan" },
+    { label: "Foto Arsip", icon: "▧", section: "Arsip" },
+    { label: "File Arsip", icon: "□", section: "Arsip" },
+    { label: "Logout", icon: "↪", section: "Lainnya" },
   ];
 
   let active = "Beranda";
@@ -42,10 +56,10 @@
 
   function dashboard() {
     const stats = [
-      ["Rp 1.250.000.000", "Total Pagu Anggaran"],
-      ["Rp 875.420.000", "Total Realisasi"],
-      ["Rp 320.000.000", "Pengeluaran Kas"],
-      ["12", "Dokumen Tersimpan"],
+      ["Rp 0", "Total Pagu Anggaran"],
+      ["Rp 0", "Total Realisasi"],
+      ["Rp 0", "Pengeluaran Kas"],
+      ["Array", "Dokumen Tersimpan"],
     ];
 
     return `
@@ -53,7 +67,7 @@
         <div>
           <div class="crumb">Beranda / Dashboard</div>
           <h1>Dashboard</h1>
-          <p>Ringkasan pengelolaan anggaran, transaksi dan dokumen sekolah.</p>
+          <p>Ringkasan pengelolaan anggaran, transaksi dan dokumen sekolah tahun 2026.</p>
         </div>
         <button class="btn" data-open="Dokumen">＋ Buat Dokumen</button>
       </div>
@@ -84,7 +98,7 @@
         <div class="card section">
           <div class="section-head">Dokumen Administrasi</div>
           <p style="color:var(--muted);line-height:1.6;margin:0">
-            Kelola surat, invoice, kwitansi, SPPD, SPK, dan tanda terima dalam satu tempat.
+            Semua surat, invoice, kwitansi, SPPD, SPK dan tanda terima memakai satu basis data.
           </p>
           <div class="doc-actions">
             ${["Surat Pesanan","Invoice","Kwitansi","Faktur"].map((label) =>
@@ -97,15 +111,11 @@
         <div class="table-wrap">
           <table>
             <thead><tr><th>Tanggal</th><th>Jenis</th><th>Uraian</th><th>No. Bukti</th><th>Penerimaan</th><th>Pengeluaran</th></tr></thead>
-            <tbody>
-              <tr><td>26 Des 2026</td><td><span class="pill">Umum</span></td><td>Pembelian ATK dan bahan administrasi</td><td>BK-001</td><td>-</td><td>Rp 4.250.000</td></tr>
-              <tr><td>24 Des 2026</td><td><span class="pill">Transfer</span></td><td>Penerimaan dana BOS</td><td>BM-002</td><td>Rp 125.000.000</td><td>-</td></tr>
-              <tr><td>20 Des 2026</td><td><span class="pill">Umum</span></td><td>Pembayaran jasa pemeliharaan</td><td>BK-003</td><td>-</td><td>Rp 8.500.000</td></tr>
-            </tbody>
+            <tbody><tr><td colspan="6" class="empty">Belum ada transaksi.</td></tr></tbody>
           </table>
         </div>
       </div>
-      <div class="footer">LPJ BOS • Sistem Penatausahaan &amp; Dokumen Sekolah<br>© YANTO SYAHPUTRA</div>`;
+      <div class="footer">LPJ BOS • Antarmuka terinspirasi pola navigasi aplikasi ARKAS.<br>© YANTO SYAHPUTRA</div>`;
   }
 
   function simplePage(page) {
@@ -139,7 +149,7 @@
   }
 
   function render() {
-    document.querySelector(".topbar-title span").textContent = active;
+    document.querySelector(".topbar-title span").textContent = "LPJ BOS | ADMINISTRASI SEKOLAH";
     document.querySelector(".content").innerHTML =
       active === "Beranda" ? dashboard() : simplePage(active);
   }
@@ -158,7 +168,7 @@
         <header class="topbar">
           <div class="topbar-title">
             <button class="menu-toggle" id="menuToggle" aria-label="Buka menu">☰</button>
-            <span>Beranda</span>
+            <span>LPJ BOS | ADMINISTRASI SEKOLAH</span>
           </div>
           <div class="userbox">
             <div><strong>Administrator</strong><small>Admin Sekolah</small></div>
