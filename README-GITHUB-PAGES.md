@@ -6,7 +6,7 @@ Antarmuka aplikasi tersedia pada `index.html`. Fitur akun bersama dan penyimpana
 
 - Pada hosting PHP + MySQL, setiap akun memiliki data yang terpisah di database server dan dapat masuk dari perangkat mana pun.
 - Password disimpan sebagai hash; koneksi database dikonfigurasi melalui environment variables dan tidak boleh dimasukkan ke repository.
-- GitHub Pages tidak menjalankan PHP. Login dan simpan server tidak berfungsi di sana; versi statis tidak menyediakan autentikasi atau sinkronisasi antarperangkat.
+- GitHub Pages tidak menjalankan PHP. Saat server tidak tersedia, pilih **Lanjutkan di Browser Ini** untuk memakai penyimpanan lokal. Data mode browser hanya tersimpan di browser/perangkat itu, tanpa akun atau sinkronisasi antarperangkat.
 - Gunakan HTTPS untuk melindungi sesi akun dan data yang dikirim melalui jaringan.
 
 ## Menjalankan versi multi-pengguna
@@ -31,7 +31,7 @@ Pada XAMPP, taruh folder di `C:\\xampp\\htdocs\\lpj_bos_arkas_v3`, jalankan Apac
 ## Menjalankan versi statis lokal
 
 - Cara paling cepat: buka `C:\\xampp\\htdocs\\lpj_bos_arkas_v3\\index.html` langsung dengan Chrome atau Edge.
-- Buka langsung dengan browser untuk mencoba antarmuka. Pendaftaran dan penyimpanan lintas perangkat memerlukan PHP + MySQL.
+- Pilih **Lanjutkan di Browser Ini** saat server tidak tersedia untuk menyimpan data secara lokal. Pendaftaran dan penyimpanan lintas perangkat memerlukan PHP + MySQL.
 
 ## Publikasi gratis di GitHub Pages
 
