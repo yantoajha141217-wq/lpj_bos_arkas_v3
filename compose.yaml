@@ -1,0 +1,38 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: lpj_bos
+      MYSQL_USER: lpj_app
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:8095:3306"
+    volumes:
+      - lpj_mysql_data:/var/lib/mysql
+      - ./database.sql:/docker-entrypoint-initdb.d/01-lpj.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      LPJ_DB_HOST: db
+      LPJ_DB_USER: lpj_app
+      LPJ_DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      LPJ_DB_NAME: lpj_bos
+      LPJ_DB_PORT: "3306"
+    ports:
+      - "127.0.0.1:8445:80"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  lpj_mysql_data:
