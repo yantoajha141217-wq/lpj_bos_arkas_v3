@@ -3,7 +3,7 @@
 
   const KEY = "lpj-bos-static-v1";
   const app = document.getElementById("app");
-  const TYPES = ["Surat Pesanan", "Berita Acara Serah Terima (BAST)", "Invoice", "Kwitansi", "Faktur", "SPT", "SPPD", "Tanda Terima", "SPK"];
+  const TYPES = ["Surat Pesanan", "Berita Acara Serah Terima (BAST)", "Invoice", "Proforma Invoice", "Kwitansi", "Faktur", "SPT", "SPPD", "Tanda Terima", "SPK"];
   const blank = () => ({
     settings: { sekolah: "UPT SD NEGERI 11 PEKUBUAN DOLOK", admin: "Administrator", kepala: "RUMONDANG HOTMAIDA, S.Pd", alamat: "", npsn: "" },
     budgets: [], transactions: [], documents: []
@@ -19,6 +19,7 @@
   let editing = null;
   let book = "bku";
   let docType = TYPES[0];
+  let pendingDocPhotos = [];
   const save = () => localStorage.setItem(KEY, JSON.stringify(state));
   const id = () => crypto.randomUUID ? crypto.randomUUID() : "x" + Date.now() + Math.random().toString(16).slice(2);
   const n = (v) => Number.parseFloat(v) || 0;
@@ -99,9 +100,9 @@
     const edit = editing?.type === "doc" ? state.documents.find((x) => x.id === editing.id) : null;
     const currentType = edit?.type || docType;
     const rows = sortDate(state.documents.filter((x) => x.type === docType));
-    return `${title("Dokumen", "Dokumen Administrasi", "Kelola surat, invoice, kwitansi, dan dokumen pendukung.")}
+    return `${title("Dokumen", "Dokumen Administrasi", "Kelola surat, invoice, proforma invoice, kwitansi, dan dokumen pendukung.")}
       <div class="tabs">${TYPES.map((type) => `<button class="tab ${docType === type ? "active" : ""}" data-action="doctype" data-doctype="${e(type)}">${e(type)}</button>`).join("")}</div>
-      <section class="card"><div class="section-title">${edit ? "Ubah " + e(edit.type) : "Tambah " + e(currentType)}</div><form data-form="doc"><input type="hidden" name="id" value="${e(edit?.id || "")}"><div class="form-grid"><div class="field"><label>Jenis Dokumen</label><select name="type">${TYPES.map((type) => `<option ${sel(currentType, type)}>${e(type)}</option>`).join("")}</select></div><div class="field"><label>Nomor Dokumen</label><input name="number" value="${e(edit?.number || "")}"></div><div class="field"><label>Tanggal</label><input name="date" type="date" value="${e(edit?.date || now())}"></div><div class="field span-all"><label>Judul / Catatan</label><input name="title" value="${e(edit?.title || "")}" required></div><div class="field"><label>Nama Pembeli / Penerima</label><input name="buyer" value="${e(edit?.buyer || "")}"></div><div class="field"><label>Nama Penjual / Pihak Kedua</label><input name="seller" value="${e(edit?.seller || "")}"></div><div class="field"><label>Tempat</label><input name="place" value="${e(edit?.place || "")}"></div><div class="field"><label>Total Nilai</label><input name="total" type="number" min="0" value="${e(edit?.total ?? 0)}"></div><div class="field span-all"><label>Uraian / Isi Dokumen</label><textarea name="note">${e(edit?.note || "")}</textarea></div></div><div class="actions"><button class="btn primary">${edit ? "Simpan Perubahan" : "Simpan Dokumen"}</button>${edit ? '<button type="button" class="btn secondary" data-action="cancel">Batal</button>' : ""}</div></form></section>
+      <section class="card"><div class="section-title">${edit ? "Ubah " + e(edit.type) : "Tambah " + e(currentType)}</div><form data-form="doc"><input type="hidden" name="id" value="${e(edit?.id || "")}"><div class="form-grid"><div class="field"><label>Jenis Dokumen</label><select name="type">${TYPES.map((type) => `<option ${sel(currentType, type)}>${e(type)}</option>`).join("")}</select></div><div class="field"><label>Nomor Dokumen</label><input name="number" value="${e(edit?.number || "")}"></div><div class="field"><label>Tanggal</label><input name="date" type="date" value="${e(edit?.date || now())}"></div><div class="field span-all"><label>Judul / Catatan</label><input name="title" value="${e(edit?.title || "")}" required></div><div class="field"><label>Nama Pembeli / Penerima</label><input name="buyer" value="${e(edit?.buyer || "")}"></div><div class="field"><label>Nama Penjual / Pihak Kedua</label><input name="seller" value="${e(edit?.seller || "")}"></div><div class="field"><label>Tempat</label><input name="place" value="${e(edit?.place || "")}"></div><div class="field"><label>Total Nilai</label><input name="total" type="number" min="0" value="${e(edit?.total ?? 0)}"></div><div class="field span-all"><label>Uraian / Isi Dokumen</label><textarea name="note">${e(edit?.note || "")}</textarea></div><div class="field span-all"><label>Upload Foto Dokumen</label><input type="file" data-doc-photos accept="image/jpeg,image/png,image/webp" multiple><p class="form-help">Maksimal 10 foto. Format JPG, PNG, atau WEBP.</p><div class="photo-grid">${(edit?.photos || []).map((photo) => `<img src="${photo}" alt="Foto dokumen">`).join("")}</div></div></div><div class="actions"><button class="btn primary">${edit ? "Simpan Perubahan" : "Simpan Dokumen"}</button>${edit ? '<button type="button" class="btn secondary" data-action="cancel">Batal</button>' : ""}</div></form></section>
       <section class="card"><div class="section-title">Daftar ${e(docType)}</div><div class="table-wrap"><table><thead><tr><th>No</th><th>Nomor</th><th>Tanggal</th><th>Judul / Catatan</th><th>Pembeli / Penerima</th><th>Penjual</th><th class="number">Total</th><th>Aksi</th></tr></thead><tbody>${rows.length ? rows.map((x, i) => `<tr><td>${i + 1}</td><td><b>${e(x.number || "-")}</b></td><td>${dmy(x.date)}</td><td>${e(x.title)}</td><td>${e(x.buyer || "-")}</td><td>${e(x.seller || "-")}</td><td class="number">${rupiah(x.total)}</td><td><div class="table-actions"><button class="btn success small" data-action="print" data-id="${x.id}">Cetak</button><button class="btn secondary small" data-action="edit" data-type="doc" data-id="${x.id}">Edit</button><button class="btn danger small" data-action="delete" data-type="doc" data-id="${x.id}">Hapus</button></div></td></tr>`).join("") : blankTable(8, "Belum ada " + docType + ".")}</tbody></table></div></section>`;
   }
   function reports() {
@@ -129,7 +130,7 @@
     if (!doc) return;
     const win = window.open("", "_blank");
     if (!win) { notice("Izinkan pop-up browser untuk mencetak dokumen.", "error"); return; }
-    win.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${e(doc.type)}</title><style>body{font:13px Arial,sans-serif;margin:38px;color:#111}.center{text-align:center}.head{border-bottom:2px solid #111;padding-bottom:15px}.head h1{margin:0 0 6px;font-size:19px}.grid{display:grid;grid-template-columns:160px 1fr;gap:7px 14px;margin:24px 0}.box{min-height:50px;border:1px solid #222;padding:12px}.sign{display:flex;justify-content:space-between;margin-top:65px;text-align:center}.sign div{width:220px}@media print{body{margin:20px}}</style></head><body><div class="head center"><h1>${e(state.settings.sekolah)}</h1><div>${e(state.settings.alamat)}</div><h1 style="margin-top:18px">${e(doc.type).toUpperCase()}</h1></div><div class="grid"><b>Nomor</b><span>${e(doc.number || "-")}</span><b>Tanggal</b><span>${dmy(doc.date)}</span><b>Judul / Perihal</b><span>${e(doc.title)}</span><b>Pembeli / Penerima</b><span>${e(doc.buyer || "-")}</span><b>Penjual / Pihak Kedua</b><span>${e(doc.seller || "-")}</span><b>Tempat</b><span>${e(doc.place || "-")}</span><b>Total Nilai</b><span>${rupiah(doc.total)}</span></div><div class="box">${e(doc.note || "-").replace(/\n/g, "<br>")}</div><div class="sign"><div>${e(doc.place || "")}, ${dmy(doc.date)}<br><br><br><br><b>${e(doc.buyer || "")}</b></div><div>Mengetahui,<br><br><br><br><b>${e(state.settings.kepala)}</b></div></div><script>window.onload=function(){window.print()};<\/script></body></html>`);
+    win.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${e(doc.type)}</title><style>body{font:13px Arial,sans-serif;margin:38px;color:#111}.center{text-align:center}.head{border-bottom:2px solid #111;padding-bottom:15px}.head h1{margin:0 0 6px;font-size:19px}.grid{display:grid;grid-template-columns:160px 1fr;gap:7px 14px;margin:24px 0}.box{min-height:50px;border:1px solid #222;padding:12px}.photos{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:16px}.photos img{width:100%;max-height:360px;object-fit:contain;border:1px solid #ccc}.sign{display:flex;justify-content:space-between;margin-top:65px;text-align:center}.sign div{width:220px}@media print{body{margin:20px}}</style></head><body><div class="head center"><h1>${e(state.settings.sekolah)}</h1><div>${e(state.settings.alamat)}</div><h1 style="margin-top:18px">${e(doc.type).toUpperCase()}</h1></div><div class="grid"><b>Nomor</b><span>${e(doc.number || "-")}</span><b>Tanggal</b><span>${dmy(doc.date)}</span><b>Judul / Perihal</b><span>${e(doc.title)}</span><b>Pembeli / Penerima</b><span>${e(doc.buyer || "-")}</span><b>Penjual / Pihak Kedua</b><span>${e(doc.seller || "-")}</span><b>Tempat</b><span>${e(doc.place || "-")}</span><b>Total Nilai</b><span>${rupiah(doc.total)}</span></div><div class="box">${e(doc.note || "-").replace(/\n/g, "<br>")}</div>${(doc.photos || []).length ? `<div class="photos">${doc.photos.map((photo) => `<img src="${e(photo)}" alt="Foto dokumen">`).join("")}</div>` : ""}<div class="sign"><div>${e(doc.place || "")}, ${dmy(doc.date)}<br><br><br><br><b>${e(doc.buyer || "")}</b></div><div>Mengetahui,<br><br><br><br><b>${e(state.settings.kepala)}</b></div></div><script>window.onload=function(){window.print()};<\/script></body></html>`);
     win.document.close();
   }
   app.addEventListener("click", (event) => {
@@ -139,9 +140,9 @@
     const action = trigger.dataset.action;
     if (action === "menu") { app.querySelector(".app").classList.toggle("menu-open"); return; }
     if (action === "book") { book = trigger.dataset.book; editing = null; render(); return; }
-    if (action === "doctype") { docType = trigger.dataset.doctype; editing = null; render(); return; }
-    if (action === "cancel") { editing = null; render(); return; }
-    if (action === "edit") { editing = { type: trigger.dataset.type, id: trigger.dataset.id }; render(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (action === "doctype") { docType = trigger.dataset.doctype; editing = null; pendingDocPhotos = []; render(); return; }
+    if (action === "cancel") { editing = null; pendingDocPhotos = []; render(); return; }
+    if (action === "edit") { editing = { type: trigger.dataset.type, id: trigger.dataset.id }; pendingDocPhotos = []; render(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
     if (action === "delete") {
       if (!confirm("Hapus data ini? Tindakan ini tidak dapat dibatalkan.")) return;
       const collection = { budget: "budgets", cash: "transactions", doc: "documents" }[trigger.dataset.type];
@@ -163,6 +164,24 @@
     if (action === "printpage") { window.print(); }
   });
   app.addEventListener("change", (event) => {
+    if (event.target.matches("[data-doc-photos]")) {
+      const files = Array.from(event.target.files || []).slice(0, 10);
+      if (!files.length) return;
+      if (event.target.files.length > 10) notice("Maksimal 10 foto yang dapat diunggah.", "error");
+      Promise.all(files.map((file) => new Promise((resolve) => {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { resolve(""); return; }
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(file);
+      }))).then((photos) => {
+        pendingDocPhotos = photos.filter(Boolean);
+        const preview = event.target.closest(".field")?.querySelector(".photo-grid");
+        if (preview) preview.innerHTML = pendingDocPhotos.map((photo) => `<img src="${e(photo)}" alt="Foto dokumen baru">`).join("");
+        notice(`${pendingDocPhotos.length} foto siap disimpan.`);
+      });
+      return;
+    }
     if (!event.target.matches("[data-import]")) return;
     const file = event.target.files[0];
     if (!file) return;
@@ -188,8 +207,9 @@
       const type = formValue(form, "kind"), amount = n(formValue(form, "nominal"));
       put("transactions", { id: recordId, date: formValue(form, "date"), book: formValue(form, "book"), kind: type, code: formValue(form, "code"), source: formValue(form, "source"), proof: formValue(form, "proof"), note: formValue(form, "note"), in: type === "Penerimaan" ? amount : 0, out: type === "Pengeluaran" ? amount : 0 }); book = formValue(form, "book"); notice("Transaksi berhasil disimpan.");
     } else if (kind === "doc") {
-      const row = { id: recordId, type: formValue(form, "type"), number: formValue(form, "number"), date: formValue(form, "date"), title: formValue(form, "title"), buyer: formValue(form, "buyer"), seller: formValue(form, "seller"), place: formValue(form, "place"), total: n(formValue(form, "total")), note: formValue(form, "note") };
-      put("documents", row); docType = row.type; notice("Dokumen berhasil disimpan.");
+      const existing = state.documents.find((x) => x.id === recordId);
+      const row = { id: recordId, type: formValue(form, "type"), number: formValue(form, "number"), date: formValue(form, "date"), title: formValue(form, "title"), buyer: formValue(form, "buyer"), seller: formValue(form, "seller"), place: formValue(form, "place"), total: n(formValue(form, "total")), note: formValue(form, "note"), photos: pendingDocPhotos.length ? pendingDocPhotos : (existing?.photos || []) };
+      put("documents", row); docType = row.type; pendingDocPhotos = []; notice("Dokumen berhasil disimpan.");
     } else if (kind === "settings") {
       ["sekolah", "npsn", "kepala", "admin", "alamat"].forEach((key) => state.settings[key] = formValue(form, key));
       save(); render(); notice("Profil sekolah berhasil disimpan."); return;
