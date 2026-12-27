@@ -2,6 +2,8 @@
   "use strict";
 
   const KEY = "lpj-bos-static-v1";
+  const AUTH_KEY = "lpj-bos-auth-v1";
+  const SESSION_KEY = "lpj-bos-session-v1";
   const app = document.getElementById("app");
   const TYPES = ["Surat Pesanan", "Berita Acara Serah Terima (BAST)", "Invoice", "Proforma Invoice", "Kwitansi", "Faktur", "SPT", "SPPD", "Tanda Terima", "SPK"];
   const blank = () => ({
@@ -15,12 +17,25 @@
       return { ...blank(), ...raw, settings: { ...blank().settings, ...(raw.settings || {}) }, budgets: Array.isArray(raw.budgets) ? raw.budgets : [], transactions: Array.isArray(raw.transactions) ? raw.transactions : [], documents: Array.isArray(raw.documents) ? raw.documents : [] };
     } catch (_) { return blank(); }
   }
+  function accountKey(username) { return KEY + ":account:" + encodeURIComponent(username); }
+  function loadAccount(username) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(accountKey(username)));
+      if (!raw || typeof raw !== "object") return blank();
+      return { ...blank(), ...raw, settings: { ...blank().settings, ...(raw.settings || {}) }, budgets: Array.isArray(raw.budgets) ? raw.budgets : [], transactions: Array.isArray(raw.transactions) ? raw.transactions : [], documents: Array.isArray(raw.documents) ? raw.documents : [] };
+    } catch (_) { return blank(); }
+  }
   let state = load();
   let editing = null;
   let book = "bku";
   let docType = TYPES[0];
   let pendingDocPhotos = [];
-  const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+  let authMode = "login";
+  let authMessage = "";
+  const save = () => {
+    const user = currentUser();
+    localStorage.setItem(user ? accountKey(user.username) : KEY, JSON.stringify(state));
+  };
   const id = () => crypto.randomUUID ? crypto.randomUUID() : "x" + Date.now() + Math.random().toString(16).slice(2);
   const n = (v) => Number.parseFloat(v) || 0;
   const rupiah = (v) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n(v));
@@ -35,6 +50,52 @@
   const sortDate = (rows) => [...rows].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
   const actual = (budget) => state.transactions.filter((x) => x.code === budget.code).reduce((sum, x) => sum + n(x.out), 0);
   const blankTable = (col, text) => `<tr><td class="empty" colspan="${col}">${e(text)}</td></tr>`;
+  function loadUsers() {
+    try {
+      const users = JSON.parse(localStorage.getItem(AUTH_KEY));
+      return Array.isArray(users) ? users : [];
+    } catch (_) { return []; }
+  }
+  function saveUsers(users) { localStorage.setItem(AUTH_KEY, JSON.stringify(users)); }
+  function currentUser() {
+    const username = sessionStorage.getItem(SESSION_KEY);
+    return loadUsers().find((user) => user.username === username) || null;
+  }
+  async function passwordHash(password, salt) {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: Uint8Array.from(atob(salt), (c) => c.charCodeAt(0)), iterations: 210000, hash: "SHA-256" }, key, 256);
+    return Array.from(new Uint8Array(bits)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  function newSalt() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return btoa(String.fromCharCode(...bytes));
+  }
+  async function photoDataUrl(file) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Format foto harus JPG, PNG, atau WEBP.");
+    if (file.size > 12 * 1024 * 1024) throw new Error("Ukuran foto maksimal 12 MB sebelum diproses.");
+    const source = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Foto gagal dibaca."));
+      reader.readAsDataURL(file);
+    });
+    const image = await new Promise((resolve, reject) => {
+      const item = new Image();
+      item.onload = () => resolve(item);
+      item.onerror = () => reject(new Error("Berkas tidak dapat dibaca sebagai gambar."));
+      item.src = source;
+    });
+    const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Foto tidak dapat diproses di browser ini.");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.76);
+  }
   function notice(text, tone = "success") {
     document.querySelector(".toast")?.remove();
     const node = document.createElement("div");
@@ -52,19 +113,31 @@
   function title(crumb, text, sub, control = "") {
     return `<div class="page-title"><div><div class="crumb">${e(crumb)}</div><h1>${e(text)}</h1><p>${e(sub)}</p></div>${control}</div>`;
   }
+  function authView() {
+    const modes = {
+      login: ["Masuk ke Aplikasi", "Gunakan akun yang tersimpan di browser ini.", `<div class="field"><label>Username atau email</label><input name="identity" autocomplete="username" required></div><div class="field"><label>Password</label><input name="password" type="password" autocomplete="current-password" required></div>`, "Masuk"],
+      register: ["Buat Akun", "Buat akun lokal untuk browser ini.", `<div class="field"><label>Username</label><input name="username" autocomplete="username" minlength="3" required></div><div class="field"><label>Email pemulihan</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Password (minimal 8 karakter)</label><input name="password" type="password" autocomplete="new-password" minlength="8" required></div><div class="field"><label>Ulangi password</label><input name="confirm" type="password" autocomplete="new-password" minlength="8" required></div>`, "Buat Akun"],
+      forgotPassword: ["Lupa Password", "Verifikasi username dan email pemulihan yang terdaftar, lalu buat password baru.", `<div class="field"><label>Username</label><input name="username" autocomplete="username" required></div><div class="field"><label>Email pemulihan</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Password baru (minimal 8 karakter)</label><input name="password" type="password" autocomplete="new-password" minlength="8" required></div><div class="field"><label>Ulangi password baru</label><input name="confirm" type="password" autocomplete="new-password" minlength="8" required></div>`, "Atur Ulang Password"],
+      forgotAccount: ["Lupa Akun", "Masukkan email pemulihan untuk melihat username akun yang tersimpan di browser ini.", `<div class="field"><label>Email pemulihan</label><input name="email" type="email" autocomplete="email" required></div>`, "Cari Akun"]
+    };
+    const [heading, subheading, fields, submit] = modes[authMode] || modes.login;
+    return `<main class="auth-page"><section class="auth-card"><div class="brand-mark auth-mark">A</div><div class="auth-kicker">LPJ BOS • ADMINISTRASI SEKOLAH</div><h1>${heading}</h1><p>${subheading}</p>${authMessage ? `<div class="auth-message">${e(authMessage)}</div>` : ""}<form data-form="auth" data-auth-mode="${authMode}" class="auth-form">${fields}<button class="btn primary full">${submit}</button></form><div class="auth-links">${authMode === "login" ? `<button data-auth="register">Buat Akun</button><button data-auth="forgotPassword">Lupa Password</button><button data-auth="forgotAccount">Lupa Akun</button>` : `<button data-auth="login">Kembali ke Login</button>${authMode !== "register" ? `<button data-auth="register">Buat Akun</button>` : ""}`}</div><div class="auth-notice">Akun dan data tersimpan di browser ini saja. Tidak ada email pemulihan yang dikirim; login ini bukan autentikasi server.</div></section></main>`;
+  }
   function link(to, icon, text) {
     return `<button class="nav-link ${page() === to ? "active" : ""}" data-route="${to}"><span class="nav-icon">${icon}</span><span>${text}</span></button>`;
   }
   function nav() {
-    const first = (state.settings.admin || "A").charAt(0).toUpperCase();
+    const username = currentUser()?.username || state.settings.admin || "A";
+    const first = username.charAt(0).toUpperCase();
     return `<div class="app"><aside class="sidebar"><div class="brand"><div class="brand-mark">A</div><div><strong>LPJ BOS</strong><small>ADMINISTRASI SEKOLAH</small></div></div><nav class="nav">
       ${link("dashboard", "⌂", "Beranda")}
       <div class="nav-group">PERENCANAAN</div>${link("budget", "▥", "RKAS / Kertas Kerja")}
       <div class="nav-group">PENATAUSAHAAN</div>${link("cash", "▤", "Buku Kas")}
       <div class="nav-group">PELAPORAN & DOKUMEN</div>${link("reports", "◫", "Realisasi Anggaran")}${link("docs", "▧", "Dokumen Administrasi")}
       <div class="nav-group">PENGATURAN</div>${link("settings", "⚙", "Profil & Cadangan")}
+      <button class="nav-link" data-action="logout"><span class="nav-icon">↪</span><span>Keluar Aplikasi</span></button>
       <div class="nav-note">Versi statis GitHub Pages<br>Data hanya tersimpan di browser ini.</div>
-    </nav></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="mobile-menu" data-action="menu" aria-label="Buka menu">☰</button><div class="school-mini">${e(state.settings.sekolah)}<small>Sistem Penatausahaan & Dokumen Sekolah</small></div></div><div class="profile"><div class="avatar">${e(first)}</div><span>${e(state.settings.admin)}</span></div></header><section class="content">${view()}</section></main></div>`;
+    </nav></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="mobile-menu" data-action="menu" aria-label="Buka menu">☰</button><div class="school-mini">${e(state.settings.sekolah)}<small>Sistem Penatausahaan & Dokumen Sekolah</small></div></div><div class="profile"><div class="avatar">${e(first)}</div><span>${e(username)}</span></div></header><section class="content">${view()}</section></main></div>`;
   }
   function dashboard() {
     const pagu = state.budgets.reduce((s, x) => s + n(x.amount), 0);
@@ -119,7 +192,7 @@
       <section class="card"><div class="section-title">Hapus Data Lokal</div><p class="form-help">Tindakan ini menghapus seluruh data dari browser ini dan tidak dapat dibatalkan. Pastikan cadangan JSON sudah dibuat.</p><div class="actions"><button class="btn danger" data-action="clear">Hapus Semua Data Lokal</button></div></section>`;
   }
   function view() { return ({ dashboard, budget, cash, docs, reports, settings })[page()](); }
-  function render() { app.innerHTML = nav(); }
+  function render() { app.innerHTML = currentUser() ? nav() : authView(); }
   function formValue(form, name) { return String(new FormData(form).get(name) ?? "").trim(); }
   function put(collection, record) {
     const index = state[collection].findIndex((x) => x.id === record.id);
@@ -134,10 +207,12 @@
     win.document.close();
   }
   app.addEventListener("click", (event) => {
-    const trigger = event.target.closest("[data-route], [data-action]");
+    const trigger = event.target.closest("[data-route], [data-action], [data-auth]");
     if (!trigger) return;
+    if (trigger.dataset.auth) { authMode = trigger.dataset.auth; authMessage = ""; render(); return; }
     if (trigger.dataset.route) { editing = null; if (page() === trigger.dataset.route) render(); else location.hash = trigger.dataset.route; app.querySelector(".app")?.classList.remove("menu-open"); return; }
     const action = trigger.dataset.action;
+    if (action === "logout") { sessionStorage.removeItem(SESSION_KEY); authMode = "login"; authMessage = "Anda telah keluar dari aplikasi."; editing = null; render(); return; }
     if (action === "menu") { app.querySelector(".app").classList.toggle("menu-open"); return; }
     if (action === "book") { book = trigger.dataset.book; editing = null; render(); return; }
     if (action === "doctype") { docType = trigger.dataset.doctype; editing = null; pendingDocPhotos = []; render(); return; }
@@ -165,21 +240,20 @@
   });
   app.addEventListener("change", (event) => {
     if (event.target.matches("[data-doc-photos]")) {
-      const files = Array.from(event.target.files || []).slice(0, 10);
+      const files = Array.from(event.target.files || []);
       if (!files.length) return;
-      if (event.target.files.length > 10) notice("Maksimal 10 foto yang dapat diunggah.", "error");
-      Promise.all(files.map((file) => new Promise((resolve) => {
-        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { resolve(""); return; }
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => resolve("");
-        reader.readAsDataURL(file);
-      }))).then((photos) => {
-        pendingDocPhotos = photos.filter(Boolean);
+      const idField = event.target.closest("form")?.elements.namedItem("id");
+      const existing = state.documents.find((doc) => doc.id === idField?.value)?.photos || [];
+      if (existing.length + pendingDocPhotos.length + files.length > 10) { notice("Maksimal 10 foto per dokumen.", "error"); event.target.value = ""; return; }
+      Promise.all(files.map(photoDataUrl)).then((photos) => {
+        const allPhotos = [...existing, ...pendingDocPhotos, ...photos];
+        const estimatedSize = allPhotos.reduce((sum, photo) => sum + Math.ceil(photo.length * 0.75), 0);
+        if (estimatedSize > 2_500_000) { notice("Total foto dokumen terlalu besar untuk penyimpanan browser. Kurangi jumlah atau ukuran foto.", "error"); return; }
+        pendingDocPhotos.push(...photos);
         const preview = event.target.closest(".field")?.querySelector(".photo-grid");
-        if (preview) preview.innerHTML = pendingDocPhotos.map((photo) => `<img src="${e(photo)}" alt="Foto dokumen baru">`).join("");
-        notice(`${pendingDocPhotos.length} foto siap disimpan.`);
-      });
+        if (preview) preview.innerHTML = allPhotos.map((photo) => `<img src="${e(photo)}" alt="Foto dokumen">`).join("");
+        notice(`${pendingDocPhotos.length} foto baru siap disimpan.`);
+      }).catch((error) => notice(error.message || "Foto tidak dapat diproses.", "error"));
       return;
     }
     if (!event.target.matches("[data-import]")) return;
@@ -196,10 +270,69 @@
     };
     reader.readAsText(file);
   });
-  app.addEventListener("submit", (event) => {
+  app.addEventListener("submit", async (event) => {
     const form = event.target.closest("form[data-form]");
     if (!form) return;
     event.preventDefault();
+    if (form.dataset.form === "auth") {
+      authMessage = "";
+      const mode = form.dataset.authMode;
+      const users = loadUsers();
+      if (mode === "register") {
+        const username = formValue(form, "username").toLowerCase();
+        const email = formValue(form, "email").toLowerCase();
+        const password = formValue(form, "password");
+        if (username.length < 3 || !/^[a-z0-9._-]+$/.test(username)) { authMessage = "Username minimal 3 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung."; }
+        else if (users.some((user) => user.username === username)) { authMessage = "Username tersebut sudah digunakan."; }
+        else if (users.some((user) => user.email === email)) { authMessage = "Email tersebut sudah terdaftar."; }
+        else if (password.length < 8) { authMessage = "Password harus minimal 8 karakter."; }
+        else if (password !== formValue(form, "confirm")) { authMessage = "Konfirmasi password tidak cocok."; }
+        else {
+          const salt = newSalt();
+          users.push({ username, email, salt, hash: await passwordHash(password, salt) });
+          saveUsers(users);
+          if (users.length === 1) localStorage.setItem(accountKey(username), localStorage.getItem(KEY) || JSON.stringify(blank()));
+          sessionStorage.setItem(SESSION_KEY, username);
+          state = loadAccount(username);
+          authMessage = "";
+          render();
+          return;
+        }
+      } else if (mode === "login") {
+        const identity = formValue(form, "identity").toLowerCase();
+        const password = formValue(form, "password");
+        const user = users.find((candidate) => candidate.username === identity || candidate.email === identity);
+        if (!user || await passwordHash(password, user.salt) !== user.hash) authMessage = "Username/email atau password salah.";
+        else {
+          sessionStorage.setItem(SESSION_KEY, user.username);
+          state = loadAccount(user.username);
+          authMessage = "";
+          render();
+          return;
+        }
+      } else if (mode === "forgotPassword") {
+        const username = formValue(form, "username").toLowerCase();
+        const email = formValue(form, "email").toLowerCase();
+        const user = users.find((candidate) => candidate.username === username && candidate.email === email);
+        const password = formValue(form, "password");
+        if (!user) authMessage = "Username dan email tidak cocok dengan akun di browser ini.";
+        else if (password.length < 8) authMessage = "Password baru harus minimal 8 karakter.";
+        else if (password !== formValue(form, "confirm")) authMessage = "Konfirmasi password tidak cocok.";
+        else {
+          user.salt = newSalt();
+          user.hash = await passwordHash(password, user.salt);
+          saveUsers(users);
+          authMode = "login";
+          authMessage = "Password berhasil diatur ulang. Silakan login.";
+        }
+      } else if (mode === "forgotAccount") {
+        const email = formValue(form, "email").toLowerCase();
+        const matches = users.filter((user) => user.email === email);
+        authMessage = matches.length ? "Username akun: " + matches.map((user) => user.username).join(", ") : "Tidak ditemukan akun dengan email tersebut di browser ini.";
+      }
+      render();
+      return;
+    }
     const kind = form.dataset.form, recordId = formValue(form, "id") || id();
     if (kind === "budget") {
       put("budgets", { id: recordId, year: formValue(form, "year"), code: formValue(form, "code"), activity: formValue(form, "activity"), fund: formValue(form, "fund"), amount: n(formValue(form, "amount")), status: formValue(form, "status") }); notice("Kegiatan RKAS berhasil disimpan.");
@@ -208,7 +341,7 @@
       put("transactions", { id: recordId, date: formValue(form, "date"), book: formValue(form, "book"), kind: type, code: formValue(form, "code"), source: formValue(form, "source"), proof: formValue(form, "proof"), note: formValue(form, "note"), in: type === "Penerimaan" ? amount : 0, out: type === "Pengeluaran" ? amount : 0 }); book = formValue(form, "book"); notice("Transaksi berhasil disimpan.");
     } else if (kind === "doc") {
       const existing = state.documents.find((x) => x.id === recordId);
-      const row = { id: recordId, type: formValue(form, "type"), number: formValue(form, "number"), date: formValue(form, "date"), title: formValue(form, "title"), buyer: formValue(form, "buyer"), seller: formValue(form, "seller"), place: formValue(form, "place"), total: n(formValue(form, "total")), note: formValue(form, "note"), photos: pendingDocPhotos.length ? pendingDocPhotos : (existing?.photos || []) };
+      const row = { id: recordId, type: formValue(form, "type"), number: formValue(form, "number"), date: formValue(form, "date"), title: formValue(form, "title"), buyer: formValue(form, "buyer"), seller: formValue(form, "seller"), place: formValue(form, "place"), total: n(formValue(form, "total")), note: formValue(form, "note"), photos: [...(existing?.photos || []), ...pendingDocPhotos] };
       put("documents", row); docType = row.type; pendingDocPhotos = []; notice("Dokumen berhasil disimpan.");
     } else if (kind === "settings") {
       ["sekolah", "npsn", "kepala", "admin", "alamat"].forEach((key) => state.settings[key] = formValue(form, key));
@@ -218,5 +351,6 @@
   });
   window.addEventListener("hashchange", () => { editing = null; render(); });
   if (!location.hash) location.hash = "dashboard";
+  if (currentUser()) state = loadAccount(currentUser().username);
   render();
 })();
