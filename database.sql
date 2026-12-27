@@ -14,6 +14,24 @@ INSERT INTO users(username,password,nama,role)
 VALUES ('admin','$2y$12$/kLREewQQEF/MKtpMlF6vOHpiY54LFRwlDFwLl00MpkzwmIFPbadC','Administrator','admin')
 ON DUPLICATE KEY UPDATE username=username;
 
+-- Akun dan data aplikasi untuk versi multi-pengguna berbasis server.
+CREATE TABLE IF NOT EXISTS cloud_users (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ username VARCHAR(50) NOT NULL UNIQUE,
+ email VARCHAR(190) NOT NULL UNIQUE,
+ display_name VARCHAR(100) NOT NULL,
+ password_hash VARCHAR(255) NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS cloud_user_data (
+ user_id BIGINT UNSIGNED PRIMARY KEY,
+ state_json MEDIUMTEXT NOT NULL,
+ updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ CONSTRAINT fk_cloud_user_data_user FOREIGN KEY (user_id)
+  REFERENCES cloud_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS settings (
  id INT AUTO_INCREMENT PRIMARY KEY,
  setting_key VARCHAR(100) NOT NULL UNIQUE,

@@ -1,18 +1,37 @@
-# LPJ BOS versi GitHub Pages
+# LPJ BOS versi browser statis dan multi-pengguna
 
-Folder ini sekarang memiliki aplikasi statis pada `index.html`. Aplikasi tidak membutuhkan PHP, MySQL, XAMPP, atau instalasi paket apa pun, sehingga dapat dipublikasikan di GitHub Pages.
+Antarmuka aplikasi tersedia pada `index.html`. Fitur akun bersama dan penyimpanan lintas perangkat menggunakan `api.php` serta MySQL, sehingga harus dijalankan pada hosting yang mendukung PHP dan MySQL. GitHub Pages hanya dapat menjalankan versi statis lokal.
 
 ## Yang perlu diketahui
 
-- Data disimpan di `localStorage` browser perangkat yang dipakai. Data tidak berpindah otomatis ke perangkat atau pengguna lain.
-- Gunakan menu **Pengaturan → Cadangkan data** untuk mengunduh berkas JSON, dan **Pulihkan data** untuk memindahkannya ke browser/perangkat lain.
-- Semua data pada GitHub Pages bersifat publik jika dimasukkan ke berkas situs. Jangan memasukkan data pribadi, kata sandi, atau dokumen sensitif ke repository publik.
-- Login, database MySQL, multi-pengguna, dan unggahan berkas ke server memerlukan backend terpisah. Fitur tersebut tidak tersedia pada hosting statis GitHub Pages.
+- Pada hosting PHP + MySQL, setiap akun memiliki data yang terpisah di database server dan dapat masuk dari perangkat mana pun.
+- Password disimpan sebagai hash; koneksi database dikonfigurasi melalui environment variables dan tidak boleh dimasukkan ke repository.
+- GitHub Pages tidak menjalankan PHP. Login dan simpan server tidak berfungsi di sana; versi statis tidak menyediakan autentikasi atau sinkronisasi antarperangkat.
+- Gunakan HTTPS untuk melindungi sesi akun dan data yang dikirim melalui jaringan.
 
-## Menjalankan di komputer sendiri
+## Menjalankan versi multi-pengguna
+
+1. Gunakan hosting dengan PHP 8+, ekstensi `mysqli`, `fileinfo`, `mbstring`, dan MySQL/MariaDB.
+2. Unggah aplikasi ke hosting dan import `database.sql` pada MySQL. Skrip membuat tabel `cloud_users` dan `cloud_user_data` untuk akun versi multi-pengguna.
+3. Atur environment variables PHP `LPJ_DB_HOST`, `LPJ_DB_USER`, `LPJ_DB_PASSWORD`, `LPJ_DB_NAME`, dan `LPJ_DB_PORT` sesuai hosting. Kredensial database jangan ditaruh di repository.
+4. Aktifkan HTTPS, lalu buka URL aplikasi dan pilih **Buat Akun**. Setiap pendaftar akan memiliki profil dan data administrasinya sendiri.
+
+### Menjalankan dengan Docker
+
+1. Salin `.env.example` menjadi `.env`, lalu ganti kedua password contoh dengan password acak yang kuat.
+2. Jalankan `docker compose up -d --build`.
+3. Buka `http://localhost:8445/`. MySQL tersedia hanya di komputer lokal pada port `8095`.
+
+Database diinisialisasi dari `database.sql` saat volume database pertama kali dibuat. Simpan `.env` dengan aman dan jangan unggah ke repository.
+
+File PHP lama di folder proyek menggunakan tabel bersama dan dibatasi oleh `.htaccess`; gunakan antarmuka `index.html` untuk versi multi-pengguna.
+
+Pada XAMPP, taruh folder di `C:\\xampp\\htdocs\\lpj_bos_arkas_v3`, jalankan Apache dan MySQL (Apache pada port `8445`, MySQL pada port `8095`), import `database.sql`, lalu buka `http://localhost:8445/lpj_bos_arkas_v3/`. Ubah `LPJ_DB_PORT` bila port MySQL di XAMPP berbeda.
+
+## Menjalankan versi statis lokal
 
 - Cara paling cepat: buka `C:\\xampp\\htdocs\\lpj_bos_arkas_v3\\index.html` langsung dengan Chrome atau Edge.
-- Jika memakai XAMPP, nyalakan **Apache**, lalu buka `http://localhost/lpj_bos_arkas_v3/` (atau gunakan port Apache yang dipakai, misalnya `:8080`). File `.htaccess` pada proyek ini sudah mengutamakan `index.html`, bukan `index.php` lama.
+- Buka langsung dengan browser untuk mencoba antarmuka. Pendaftaran dan penyimpanan lintas perangkat memerlukan PHP + MySQL.
 
 ## Publikasi gratis di GitHub Pages
 
@@ -23,7 +42,7 @@ Folder ini sekarang memiliki aplikasi statis pada `index.html`. Aplikasi tidak m
    - `.nojekyll`
    - folder `assets/github-pages.css` dan `assets/github-pages.js`
 
-   Jangan unggah seluruh folder aplikasi lama. Folder tersebut berisi PHP, SQL, serta `uploads/` yang dapat memuat data atau foto yang tidak patut dipublikasikan.
+   Jangan unggah seluruh folder aplikasi ke repository publik jika terdapat data pribadi atau unggahan. GitHub Pages tetap tidak menyediakan backend PHP atau penyimpanan akun.
 3. Di repository, buka **Settings → Pages**.
 4. Pada **Build and deployment**, pilih **Deploy from a branch**.
 5. Pilih branch `main` dan folder `/(root)`, lalu klik **Save**.

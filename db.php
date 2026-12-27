@@ -1,8 +1,21 @@
 <?php
 mysqli_report(MYSQLI_REPORT_OFF);
-$host='127.0.0.1'; $user='root'; $pass=''; $name='lpj_bos'; $port=3308;
+$host=getenv('LPJ_DB_HOST') ?: '127.0.0.1';
+$user=getenv('LPJ_DB_USER') ?: 'root';
+$pass=getenv('LPJ_DB_PASSWORD') ?: '';
+$name=getenv('LPJ_DB_NAME') ?: 'lpj_bos';
+$port=(int)(getenv('LPJ_DB_PORT') ?: 8095);
 $db=new mysqli($host,$user,$pass,$name,$port);
-if($db->connect_errno){ http_response_code(500); die('Database belum terhubung. Pastikan MySQL XAMPP aktif dan database lpj_bos sudah diimport.'); }
+if($db->connect_errno){
+ http_response_code(500);
+ if(defined('APP_API_REQUEST')){
+  header('Content-Type: application/json; charset=utf-8');
+  echo json_encode(['error'=>'Database belum terhubung. Periksa konfigurasi koneksi database.']);
+ }else{
+  die('Database belum terhubung. Periksa konfigurasi koneksi database.');
+ }
+ exit;
+}
 $db->set_charset('utf8mb4');
 function h($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}
 function rupiah($v){return 'Rp '.number_format((float)$v,0,',','.');}

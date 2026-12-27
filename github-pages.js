@@ -1,41 +1,47 @@
 (() => {
   "use strict";
 
-  const KEY = "lpj-bos-static-v1";
-  const AUTH_KEY = "lpj-bos-auth-v1";
-  const SESSION_KEY = "lpj-bos-session-v1";
   const app = document.getElementById("app");
   const TYPES = ["Surat Pesanan", "Berita Acara Serah Terima (BAST)", "Invoice", "Proforma Invoice", "Kwitansi", "Faktur", "SPT", "SPPD", "Tanda Terima", "SPK"];
   const blank = () => ({
     settings: { sekolah: "UPT SD NEGERI 11 PEKUBUAN DOLOK", admin: "Administrator", kepala: "RUMONDANG HOTMAIDA, S.Pd", alamat: "", npsn: "" },
     budgets: [], transactions: [], documents: []
   });
-  function load() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(KEY));
-      if (!raw || typeof raw !== "object") return blank();
-      return { ...blank(), ...raw, settings: { ...blank().settings, ...(raw.settings || {}) }, budgets: Array.isArray(raw.budgets) ? raw.budgets : [], transactions: Array.isArray(raw.transactions) ? raw.transactions : [], documents: Array.isArray(raw.documents) ? raw.documents : [] };
-    } catch (_) { return blank(); }
-  }
-  function accountKey(username) { return KEY + ":account:" + encodeURIComponent(username); }
-  function loadAccount(username) {
-    try {
-      const raw = JSON.parse(localStorage.getItem(accountKey(username)));
-      if (!raw || typeof raw !== "object") return blank();
-      return { ...blank(), ...raw, settings: { ...blank().settings, ...(raw.settings || {}) }, budgets: Array.isArray(raw.budgets) ? raw.budgets : [], transactions: Array.isArray(raw.transactions) ? raw.transactions : [], documents: Array.isArray(raw.documents) ? raw.documents : [] };
-    } catch (_) { return blank(); }
-  }
-  let state = load();
+  let state = blank();
   let editing = null;
   let book = "bku";
   let docType = TYPES[0];
   let pendingDocPhotos = [];
   let authMode = "login";
   let authMessage = "";
-  const save = () => {
-    const user = currentUser();
-    localStorage.setItem(user ? accountKey(user.username) : KEY, JSON.stringify(state));
+  let cloudUser = null;
+  let authBusy = true;
+  let saveQueue = Promise.resolve();
+  async function api(action, data = null) {
+    const response = await fetch("api.php" + (data ? "" : "?action=" + encodeURIComponent(action)), {
+      method: data ? "POST" : "GET",
+      credentials: "same-origin",
+      headers: data ? { "Content-Type": "application/json" } : {},
+      body: data ? JSON.stringify({ action, ...data }) : undefined
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(result?.error || "Server aplikasi tidak tersedia. Pastikan aplikasi dijalankan pada hosting PHP dan MySQL.");
+    if (!result) throw new Error("Respons server tidak valid.");
+    return result;
+  }
+  const save = (message = "Perubahan berhasil disimpan.") => {
+    if (cloudUser) {
+      const snapshot = JSON.stringify(state);
+      saveQueue = saveQueue.catch(() => {}).then(() => api("save", { state: JSON.parse(snapshot) }));
+      saveQueue.then(() => notice(message), (error) => notice(error.message || "Data gagal disimpan ke server.", "error"));
+      return saveQueue;
+    }
+    return Promise.resolve();
   };
+  function hydrateState(raw) {
+    if (!raw || typeof raw !== "object") return blank();
+    return { ...blank(), ...raw, settings: { ...blank().settings, ...(raw.settings || {}) }, budgets: Array.isArray(raw.budgets) ? raw.budgets : [], transactions: Array.isArray(raw.transactions) ? raw.transactions : [], documents: Array.isArray(raw.documents) ? raw.documents : [] };
+  }
   const id = () => crypto.randomUUID ? crypto.randomUUID() : "x" + Date.now() + Math.random().toString(16).slice(2);
   const n = (v) => Number.parseFloat(v) || 0;
   const rupiah = (v) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n(v));
@@ -50,26 +56,6 @@
   const sortDate = (rows) => [...rows].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
   const actual = (budget) => state.transactions.filter((x) => x.code === budget.code).reduce((sum, x) => sum + n(x.out), 0);
   const blankTable = (col, text) => `<tr><td class="empty" colspan="${col}">${e(text)}</td></tr>`;
-  function loadUsers() {
-    try {
-      const users = JSON.parse(localStorage.getItem(AUTH_KEY));
-      return Array.isArray(users) ? users : [];
-    } catch (_) { return []; }
-  }
-  function saveUsers(users) { localStorage.setItem(AUTH_KEY, JSON.stringify(users)); }
-  function currentUser() {
-    const username = sessionStorage.getItem(SESSION_KEY);
-    return loadUsers().find((user) => user.username === username) || null;
-  }
-  async function passwordHash(password, salt) {
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: Uint8Array.from(atob(salt), (c) => c.charCodeAt(0)), iterations: 210000, hash: "SHA-256" }, key, 256);
-    return Array.from(new Uint8Array(bits)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  }
-  function newSalt() {
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    return btoa(String.fromCharCode(...bytes));
-  }
   async function photoDataUrl(file) {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Format foto harus JPG, PNG, atau WEBP.");
     if (file.size > 12 * 1024 * 1024) throw new Error("Ukuran foto maksimal 12 MB sebelum diproses.");
@@ -115,20 +101,19 @@
   }
   function authView() {
     const modes = {
-      login: ["Masuk ke Aplikasi", "Gunakan akun yang tersimpan di browser ini.", `<div class="field"><label>Username atau email</label><input name="identity" autocomplete="username" required></div><div class="field"><label>Password</label><input name="password" type="password" autocomplete="current-password" required></div>`, "Masuk"],
-      register: ["Buat Akun", "Buat akun lokal untuk browser ini.", `<div class="field"><label>Username</label><input name="username" autocomplete="username" minlength="3" required></div><div class="field"><label>Email pemulihan</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Password (minimal 8 karakter)</label><input name="password" type="password" autocomplete="new-password" minlength="8" required></div><div class="field"><label>Ulangi password</label><input name="confirm" type="password" autocomplete="new-password" minlength="8" required></div>`, "Buat Akun"],
-      forgotPassword: ["Lupa Password", "Verifikasi username dan email pemulihan yang terdaftar, lalu buat password baru.", `<div class="field"><label>Username</label><input name="username" autocomplete="username" required></div><div class="field"><label>Email pemulihan</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Password baru (minimal 8 karakter)</label><input name="password" type="password" autocomplete="new-password" minlength="8" required></div><div class="field"><label>Ulangi password baru</label><input name="confirm" type="password" autocomplete="new-password" minlength="8" required></div>`, "Atur Ulang Password"],
-      forgotAccount: ["Lupa Akun", "Masukkan email pemulihan untuk melihat username akun yang tersimpan di browser ini.", `<div class="field"><label>Email pemulihan</label><input name="email" type="email" autocomplete="email" required></div>`, "Cari Akun"]
+      login: ["Masuk ke Aplikasi", "Masuk ke akun Anda untuk mengakses data yang tersimpan di server.", `<div class="field"><label>Username atau email</label><input name="identity" autocomplete="username" required></div><div class="field"><label>Password</label><input name="password" type="password" autocomplete="current-password" required></div>`, "Masuk"],
+      register: ["Buat Akun", "Akun dan data Anda dapat digunakan dari perangkat mana pun.", `<div class="field"><label>Nama lengkap</label><input name="name" autocomplete="name" maxlength="100" required></div><div class="field"><label>Username</label><input name="username" autocomplete="username" minlength="3" maxlength="50" required></div><div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Password (8–72 byte)</label><input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></div><div class="field"><label>Ulangi password</label><input name="confirm" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></div>`, "Buat Akun"]
     };
     const [heading, subheading, fields, submit] = modes[authMode] || modes.login;
-    return `<main class="auth-page"><section class="auth-card"><div class="brand-mark auth-mark">A</div><div class="auth-kicker">LPJ BOS • ADMINISTRASI SEKOLAH</div><h1>${heading}</h1><p>${subheading}</p>${authMessage ? `<div class="auth-message">${e(authMessage)}</div>` : ""}<form data-form="auth" data-auth-mode="${authMode}" class="auth-form">${fields}<button class="btn primary full">${submit}</button></form><div class="auth-links">${authMode === "login" ? `<button data-auth="register">Buat Akun</button><button data-auth="forgotPassword">Lupa Password</button><button data-auth="forgotAccount">Lupa Akun</button>` : `<button data-auth="login">Kembali ke Login</button>${authMode !== "register" ? `<button data-auth="register">Buat Akun</button>` : ""}`}</div><div class="auth-notice">Akun dan data tersimpan di browser ini saja. Tidak ada email pemulihan yang dikirim; login ini bukan autentikasi server.</div></section></main>`;
+    return `<main class="auth-page"><section class="auth-card"><div class="brand-mark auth-mark">A</div><div class="auth-kicker">LPJ BOS • ADMINISTRASI SEKOLAH</div><h1>${heading}</h1><p>${subheading}</p>${authMessage ? `<div class="auth-message">${e(authMessage)}</div>` : ""}<form data-form="auth" data-auth-mode="${authMode}" class="auth-form">${fields}<button class="btn primary full" ${authBusy ? "disabled" : ""}>${authBusy ? "Memproses..." : submit}</button></form><div class="auth-links">${authMode === "login" ? `<button data-auth="register" ${authBusy ? "disabled" : ""}>Buat Akun</button>` : `<button data-auth="login" ${authBusy ? "disabled" : ""}>Kembali ke Login</button>${authMode !== "register" ? `<button data-auth="register" ${authBusy ? "disabled" : ""}>Buat Akun</button>` : ""}`}</div><div class="auth-notice">Akun tersimpan di server dan data setiap pengguna dipisahkan. Gunakan HTTPS untuk mengakses aplikasi dari jaringan publik.</div></section></main>`;
   }
   function link(to, icon, text) {
     return `<button class="nav-link ${page() === to ? "active" : ""}" data-route="${to}"><span class="nav-icon">${icon}</span><span>${text}</span></button>`;
   }
   function nav() {
-    const username = currentUser()?.username || state.settings.admin || "A";
-    const first = username.charAt(0).toUpperCase();
+    const user = cloudUser;
+    const username = user?.username || state.settings.admin || "A";
+    const first = (user?.name || username).charAt(0).toUpperCase();
     return `<div class="app"><aside class="sidebar"><div class="brand"><div class="brand-mark">A</div><div><strong>LPJ BOS</strong><small>ADMINISTRASI SEKOLAH</small></div></div><nav class="nav">
       ${link("dashboard", "⌂", "Beranda")}
       <div class="nav-group">PERENCANAAN</div>${link("budget", "▥", "RKAS / Kertas Kerja")}
@@ -136,8 +121,8 @@
       <div class="nav-group">PELAPORAN & DOKUMEN</div>${link("reports", "◫", "Realisasi Anggaran")}${link("docs", "▧", "Dokumen Administrasi")}
       <div class="nav-group">PENGATURAN</div>${link("settings", "⚙", "Profil & Cadangan")}
       <button class="nav-link" data-action="logout"><span class="nav-icon">↪</span><span>Keluar Aplikasi</span></button>
-      <div class="nav-note">Versi statis GitHub Pages<br>Data hanya tersimpan di browser ini.</div>
-    </nav></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="mobile-menu" data-action="menu" aria-label="Buka menu">☰</button><div class="school-mini">${e(state.settings.sekolah)}<small>Sistem Penatausahaan & Dokumen Sekolah</small></div></div><div class="profile"><div class="avatar">${e(first)}</div><span>${e(username)}</span></div></header><section class="content">${view()}</section></main></div>`;
+      <div class="nav-note">Akun: ${e(username)}<br>Data pribadi tersimpan di server.</div>
+    </nav></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="mobile-menu" data-action="menu" aria-label="Buka menu">☰</button><div class="school-mini">${e(state.settings.sekolah)}<small>Sistem Penatausahaan & Dokumen Sekolah</small></div></div><div class="profile"><div class="avatar">${e(first)}</div><span>${e(user?.name || username)}</span></div></header><section class="content">${view()}</section></main></div>`;
   }
   function dashboard() {
     const pagu = state.budgets.reduce((s, x) => s + n(x.amount), 0);
@@ -146,7 +131,7 @@
     const latest = sortDate(state.transactions).slice(0, 7);
     return `${title("Beranda / Dashboard", "Dashboard", "Ringkasan pengelolaan anggaran, transaksi dan dokumen sekolah.", '<button class="btn primary" data-route="docs">＋ Buat Dokumen</button>')}
       <div class="cards"><div class="card stat"><div class="stat-icon">◫</div><div class="stat-number">${rupiah(pagu)}</div><div class="stat-label">Total Pagu Anggaran</div></div><div class="card stat"><div class="stat-icon">↗</div><div class="stat-number">${rupiah(out)}</div><div class="stat-label">Total Realisasi</div></div><div class="card stat"><div class="stat-icon">▣</div><div class="stat-number">${rupiah(incoming - out)}</div><div class="stat-label">Saldo Kas</div></div><div class="card stat"><div class="stat-icon">▧</div><div class="stat-number">${state.documents.length}</div><div class="stat-label">Dokumen Tersimpan</div></div></div>
-      <div class="grid-2"><section class="card"><div class="section-title">Akses Cepat</div><div class="grid-3"><button class="card quick-card" data-route="budget"><b>▥ RKAS</b><span>Kertas kerja dan anggaran</span></button><button class="card quick-card" data-route="cash"><b>▤ Buku Kas</b><span>Penerimaan dan pengeluaran</span></button><button class="card quick-card" data-route="docs"><b>▧ Dokumen</b><span>Surat, invoice, kwitansi</span></button></div></section><section class="card"><div class="section-title">Penyimpanan Lokal</div><div class="info-box"><strong>Data tersimpan di browser ini.</strong><br>Unduh cadangan JSON secara berkala agar data dapat dipulihkan pada perangkat lain.</div><div class="actions"><button class="btn secondary" data-route="settings">Buka Cadangan Data</button></div></section></div>
+      <div class="grid-2"><section class="card"><div class="section-title">Akses Cepat</div><div class="grid-3"><button class="card quick-card" data-route="budget"><b>▥ RKAS</b><span>Kertas kerja dan anggaran</span></button><button class="card quick-card" data-route="cash"><b>▤ Buku Kas</b><span>Penerimaan dan pengeluaran</span></button><button class="card quick-card" data-route="docs"><b>▧ Dokumen</b><span>Surat, invoice, kwitansi</span></button></div></section><section class="card"><div class="section-title">Penyimpanan Akun</div><div class="info-box"><strong>Data tersimpan di server untuk akun Anda.</strong><br>Unduh cadangan JSON secara berkala untuk berjaga-jaga.</div><div class="actions"><button class="btn secondary" data-route="settings">Buka Cadangan Data</button></div></section></div>
       <section class="card"><div class="section-title">Transaksi Terbaru</div><div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Jenis</th><th>No. Bukti</th><th class="number">Nilai</th></tr></thead><tbody>${latest.length ? latest.map((x) => `<tr><td>${dmy(x.date)}</td><td>${e(x.note)}</td><td><span class="pill ${x.kind === "Pengeluaran" ? "warn" : ""}">${e(x.kind)}</span></td><td>${e(x.proof || "-")}</td><td class="number">${rupiah(x.in || x.out)}</td></tr>`).join("") : blankTable(5, "Belum ada transaksi.")}</tbody></table></div></section><div class="footer">LPJ BOS • Antarmuka administrasi sekolah versi statis untuk GitHub Pages.</div>`;
   }
   function budget() {
@@ -186,13 +171,15 @@
   }
   function settings() {
     const s = state.settings;
-    return `${title("Pengaturan", "Profil & Cadangan", "Atur informasi sekolah dan lindungi data administrasi.")}
+    const user = cloudUser;
+    return `${title("Pengaturan", "Profil & Cadangan", "Ubah profil akun serta informasi sekolah Anda.")}
+      <section class="card"><div class="section-title">Profil Akun</div><form data-form="account-profile"><div class="form-grid"><div class="field"><label>Nama lengkap</label><input name="name" value="${e(user?.name || "")}" maxlength="100" required></div><div class="field"><label>Username</label><input value="${e(user?.username || "")}" disabled></div><div class="field span-all"><label>Email</label><input name="email" type="email" value="${e(user?.email || "")}" required></div><div class="field"><label>Password saat ini (isi jika ingin mengganti password)</label><input name="current_password" type="password" autocomplete="current-password"></div><div class="field"><label>Password baru (8–72 byte; kosongkan jika tidak diganti)</label><input name="new_password" type="password" minlength="8" maxlength="72" autocomplete="new-password"></div></div><div class="actions"><button class="btn primary">Simpan Profil Akun</button></div></form></section>
       <section class="card"><div class="section-title">Profil Sekolah</div><form data-form="settings"><div class="form-grid"><div class="field span-all"><label>Nama Sekolah</label><input name="sekolah" value="${e(s.sekolah)}" required></div><div class="field"><label>NPSN</label><input name="npsn" value="${e(s.npsn)}"></div><div class="field"><label>Nama Kepala Sekolah</label><input name="kepala" value="${e(s.kepala)}"></div><div class="field"><label>Nama Administrator</label><input name="admin" value="${e(s.admin)}"></div><div class="field span-all"><label>Alamat Sekolah</label><input name="alamat" value="${e(s.alamat)}"></div></div><div class="actions"><button class="btn primary">Simpan Profil</button></div></form></section>
-      <section class="card"><div class="section-title">Cadangkan & Pulihkan Data</div><div class="info-box"><strong>Penting:</strong> data versi GitHub Pages hanya ada di penyimpanan browser. Unduh cadangan setelah melakukan input data penting.</div><div class="actions"><button class="btn primary" data-action="backup">↓ Cadangkan Data (JSON)</button><button class="btn secondary" data-action="restore">↑ Pulihkan Data</button><input data-import type="file" accept=".json,application/json" hidden></div></section>
-      <section class="card"><div class="section-title">Hapus Data Lokal</div><p class="form-help">Tindakan ini menghapus seluruh data dari browser ini dan tidak dapat dibatalkan. Pastikan cadangan JSON sudah dibuat.</p><div class="actions"><button class="btn danger" data-action="clear">Hapus Semua Data Lokal</button></div></section>`;
+      <section class="card"><div class="section-title">Cadangkan & Pulihkan Data</div><div class="info-box"><strong>Penting:</strong> data akun tersimpan di server. Unduh cadangan JSON secara berkala untuk berjaga-jaga.</div><div class="actions"><button class="btn primary" data-action="backup">↓ Cadangkan Data (JSON)</button><button class="btn secondary" data-action="restore">↑ Pulihkan Data</button><input data-import type="file" accept=".json,application/json" hidden></div></section>
+      <section class="card"><div class="section-title">Hapus Data Akun</div><p class="form-help">Tindakan ini menghapus seluruh data aplikasi milik akun Anda di server dan tidak dapat dibatalkan. Pastikan cadangan JSON sudah dibuat.</p><div class="actions"><button class="btn danger" data-action="clear">Hapus Semua Data Akun</button></div></section>`;
   }
   function view() { return ({ dashboard, budget, cash, docs, reports, settings })[page()](); }
-  function render() { app.innerHTML = currentUser() ? nav() : authView(); }
+  function render() { app.innerHTML = cloudUser ? nav() : authView(); }
   function formValue(form, name) { return String(new FormData(form).get(name) ?? "").trim(); }
   function put(collection, record) {
     const index = state[collection].findIndex((x) => x.id === record.id);
@@ -212,7 +199,11 @@
     if (trigger.dataset.auth) { authMode = trigger.dataset.auth; authMessage = ""; render(); return; }
     if (trigger.dataset.route) { editing = null; if (page() === trigger.dataset.route) render(); else location.hash = trigger.dataset.route; app.querySelector(".app")?.classList.remove("menu-open"); return; }
     const action = trigger.dataset.action;
-    if (action === "logout") { sessionStorage.removeItem(SESSION_KEY); authMode = "login"; authMessage = "Anda telah keluar dari aplikasi."; editing = null; render(); return; }
+    if (action === "logout") {
+      cloudUser = null; authBusy = true; authMode = "login"; authMessage = "Anda telah keluar dari aplikasi."; editing = null; state = blank(); render();
+      saveQueue.catch(() => {}).then(() => api("logout", {})).catch((error) => notice(error.message || "Gagal keluar dari akun.", "error")).finally(() => { authBusy = false; render(); });
+      return;
+    }
     if (action === "menu") { app.querySelector(".app").classList.toggle("menu-open"); return; }
     if (action === "book") { book = trigger.dataset.book; editing = null; render(); return; }
     if (action === "doctype") { docType = trigger.dataset.doctype; editing = null; pendingDocPhotos = []; render(); return; }
@@ -222,12 +213,12 @@
       if (!confirm("Hapus data ini? Tindakan ini tidak dapat dibatalkan.")) return;
       const collection = { budget: "budgets", cash: "transactions", doc: "documents" }[trigger.dataset.type];
       state[collection] = state[collection].filter((x) => x.id !== trigger.dataset.id);
-      save(); editing = null; render(); notice("Data berhasil dihapus."); return;
+      save("Data berhasil dihapus."); editing = null; render(); return;
     }
     if (action === "backup") { download("cadangan-lpj-bos-" + now() + ".json", JSON.stringify(state, null, 2), "application/json"); notice("Cadangan data berhasil diunduh."); return; }
     if (action === "restore") { app.querySelector("[data-import]").click(); return; }
     if (action === "clear") {
-      if (confirm("Hapus SEMUA data lokal? Pastikan Anda sudah membuat cadangan JSON.")) { state = blank(); save(); editing = null; render(); notice("Seluruh data lokal telah dihapus."); }
+      if (confirm("Hapus SEMUA data aplikasi pada akun ini? Pastikan Anda sudah membuat cadangan JSON.")) { state = blank(); save("Seluruh data akun berhasil dihapus."); editing = null; render(); }
       return;
     }
     if (action === "csv") {
@@ -248,7 +239,7 @@
       Promise.all(files.map(photoDataUrl)).then((photos) => {
         const allPhotos = [...existing, ...pendingDocPhotos, ...photos];
         const estimatedSize = allPhotos.reduce((sum, photo) => sum + Math.ceil(photo.length * 0.75), 0);
-        if (estimatedSize > 2_500_000) { notice("Total foto dokumen terlalu besar untuk penyimpanan browser. Kurangi jumlah atau ukuran foto.", "error"); return; }
+        if (estimatedSize > 5_500_000) { notice("Total foto dokumen terlalu besar untuk penyimpanan server. Kurangi jumlah atau ukuran foto.", "error"); return; }
         pendingDocPhotos.push(...photos);
         const preview = event.target.closest(".field")?.querySelector(".photo-grid");
         if (preview) preview.innerHTML = allPhotos.map((photo) => `<img src="${e(photo)}" alt="Foto dokumen">`).join("");
@@ -263,9 +254,9 @@
     reader.onload = () => {
       try {
         const data = JSON.parse(reader.result);
-        if (!confirm("Pulihkan data dari cadangan ini? Data lokal saat ini akan digantikan.")) return;
+        if (!confirm("Pulihkan data dari cadangan ini? Data akun saat ini akan digantikan.")) return;
         state = { ...blank(), ...data, settings: { ...blank().settings, ...(data.settings || {}) }, budgets: Array.isArray(data.budgets) ? data.budgets : [], transactions: Array.isArray(data.transactions) ? data.transactions : [], documents: Array.isArray(data.documents) ? data.documents : [] };
-        save(); editing = null; render(); notice("Data berhasil dipulihkan dari cadangan.");
+        save("Data berhasil dipulihkan dari cadangan."); editing = null; render();
       } catch (_) { notice("Berkas cadangan tidak valid.", "error"); }
     };
     reader.readAsText(file);
@@ -275,82 +266,86 @@
     if (!form) return;
     event.preventDefault();
     if (form.dataset.form === "auth") {
+      if (authBusy) return;
       authMessage = "";
       const mode = form.dataset.authMode;
-      const users = loadUsers();
-      if (mode === "register") {
-        const username = formValue(form, "username").toLowerCase();
-        const email = formValue(form, "email").toLowerCase();
-        const password = formValue(form, "password");
-        if (username.length < 3 || !/^[a-z0-9._-]+$/.test(username)) { authMessage = "Username minimal 3 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung."; }
-        else if (users.some((user) => user.username === username)) { authMessage = "Username tersebut sudah digunakan."; }
-        else if (users.some((user) => user.email === email)) { authMessage = "Email tersebut sudah terdaftar."; }
-        else if (password.length < 8) { authMessage = "Password harus minimal 8 karakter."; }
-        else if (password !== formValue(form, "confirm")) { authMessage = "Konfirmasi password tidak cocok."; }
-        else {
-          const salt = newSalt();
-          users.push({ username, email, salt, hash: await passwordHash(password, salt) });
-          saveUsers(users);
-          if (users.length === 1) localStorage.setItem(accountKey(username), localStorage.getItem(KEY) || JSON.stringify(blank()));
-          sessionStorage.setItem(SESSION_KEY, username);
-          state = loadAccount(username);
-          authMessage = "";
-          render();
-          return;
-        }
-      } else if (mode === "login") {
-        const identity = formValue(form, "identity").toLowerCase();
-        const password = formValue(form, "password");
-        const user = users.find((candidate) => candidate.username === identity || candidate.email === identity);
-        if (!user || await passwordHash(password, user.salt) !== user.hash) authMessage = "Username/email atau password salah.";
-        else {
-          sessionStorage.setItem(SESSION_KEY, user.username);
-          state = loadAccount(user.username);
-          authMessage = "";
-          render();
-          return;
-        }
-      } else if (mode === "forgotPassword") {
-        const username = formValue(form, "username").toLowerCase();
-        const email = formValue(form, "email").toLowerCase();
-        const user = users.find((candidate) => candidate.username === username && candidate.email === email);
-        const password = formValue(form, "password");
-        if (!user) authMessage = "Username dan email tidak cocok dengan akun di browser ini.";
-        else if (password.length < 8) authMessage = "Password baru harus minimal 8 karakter.";
-        else if (password !== formValue(form, "confirm")) authMessage = "Konfirmasi password tidak cocok.";
-        else {
-          user.salt = newSalt();
-          user.hash = await passwordHash(password, user.salt);
-          saveUsers(users);
-          authMode = "login";
-          authMessage = "Password berhasil diatur ulang. Silakan login.";
-        }
-      } else if (mode === "forgotAccount") {
-        const email = formValue(form, "email").toLowerCase();
-        const matches = users.filter((user) => user.email === email);
-        authMessage = matches.length ? "Username akun: " + matches.map((user) => user.username).join(", ") : "Tidak ditemukan akun dengan email tersebut di browser ini.";
+      if (mode === "register" && formValue(form, "password") !== formValue(form, "confirm")) {
+        authMessage = "Konfirmasi password tidak cocok.";
+        render();
+        return;
       }
+      authBusy = true;
       render();
+      try {
+        const result = mode === "register"
+          ? await api("register", {
+              name: formValue(form, "name"),
+              username: formValue(form, "username"),
+              email: formValue(form, "email"),
+              password: formValue(form, "password")
+            })
+          : await api("login", {
+              identity: formValue(form, "identity"),
+              password: formValue(form, "password")
+            });
+        cloudUser = result.user;
+        state = hydrateState(result.state);
+        authBusy = false;
+        authMessage = "";
+        render();
+      } catch (error) {
+        authBusy = false;
+        authMessage = error.message || "Akun gagal diproses.";
+        render();
+      }
+      return;
+    }
+    if (form.dataset.form === "account-profile") {
+      try {
+        const result = await api("profile", {
+          name: formValue(form, "name"),
+          email: formValue(form, "email"),
+          current_password: formValue(form, "current_password"),
+          new_password: formValue(form, "new_password")
+        });
+        cloudUser = result.user;
+        render();
+        notice("Profil akun berhasil disimpan.");
+      } catch (error) {
+        notice(error.message || "Profil akun gagal disimpan.", "error");
+      }
       return;
     }
     const kind = form.dataset.form, recordId = formValue(form, "id") || id();
     if (kind === "budget") {
-      put("budgets", { id: recordId, year: formValue(form, "year"), code: formValue(form, "code"), activity: formValue(form, "activity"), fund: formValue(form, "fund"), amount: n(formValue(form, "amount")), status: formValue(form, "status") }); notice("Kegiatan RKAS berhasil disimpan.");
+      put("budgets", { id: recordId, year: formValue(form, "year"), code: formValue(form, "code"), activity: formValue(form, "activity"), fund: formValue(form, "fund"), amount: n(formValue(form, "amount")), status: formValue(form, "status") });
     } else if (kind === "cash") {
       const type = formValue(form, "kind"), amount = n(formValue(form, "nominal"));
-      put("transactions", { id: recordId, date: formValue(form, "date"), book: formValue(form, "book"), kind: type, code: formValue(form, "code"), source: formValue(form, "source"), proof: formValue(form, "proof"), note: formValue(form, "note"), in: type === "Penerimaan" ? amount : 0, out: type === "Pengeluaran" ? amount : 0 }); book = formValue(form, "book"); notice("Transaksi berhasil disimpan.");
+      put("transactions", { id: recordId, date: formValue(form, "date"), book: formValue(form, "book"), kind: type, code: formValue(form, "code"), source: formValue(form, "source"), proof: formValue(form, "proof"), note: formValue(form, "note"), in: type === "Penerimaan" ? amount : 0, out: type === "Pengeluaran" ? amount : 0 }); book = formValue(form, "book");
     } else if (kind === "doc") {
       const existing = state.documents.find((x) => x.id === recordId);
       const row = { id: recordId, type: formValue(form, "type"), number: formValue(form, "number"), date: formValue(form, "date"), title: formValue(form, "title"), buyer: formValue(form, "buyer"), seller: formValue(form, "seller"), place: formValue(form, "place"), total: n(formValue(form, "total")), note: formValue(form, "note"), photos: [...(existing?.photos || []), ...pendingDocPhotos] };
-      put("documents", row); docType = row.type; pendingDocPhotos = []; notice("Dokumen berhasil disimpan.");
+      put("documents", row); docType = row.type; pendingDocPhotos = [];
     } else if (kind === "settings") {
       ["sekolah", "npsn", "kepala", "admin", "alamat"].forEach((key) => state.settings[key] = formValue(form, key));
-      save(); render(); notice("Profil sekolah berhasil disimpan."); return;
+      save("Profil sekolah berhasil disimpan."); render(); return;
     }
     save(); editing = null; render();
   });
   window.addEventListener("hashchange", () => { editing = null; render(); });
   if (!location.hash) location.hash = "dashboard";
-  if (currentUser()) state = loadAccount(currentUser().username);
+  async function initialize() {
+    if (!location.hash) location.hash = "dashboard";
+    try {
+      const result = await api("session");
+      cloudUser = result.user;
+      if (cloudUser) state = hydrateState(result.state);
+    } catch (error) {
+      authMessage = error.message || "Server aplikasi tidak tersedia.";
+    }
+    authBusy = false;
+    render();
+  }
   render();
+  initialize();
 })();
