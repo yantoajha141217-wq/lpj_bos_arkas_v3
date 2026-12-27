@@ -3,7 +3,7 @@
 
   const KEY = "lpj-bos-static-v1";
   const app = document.getElementById("app");
-  const TYPES = ["Surat Pesanan", "Invoice", "Kwitansi", "Faktur", "SPT", "SPPD", "Tanda Terima", "SPK"];
+  const TYPES = ["Surat Pesanan", "Berita Acara Serah Terima (BAST)", "Invoice", "Kwitansi", "Faktur", "SPT", "SPPD", "Tanda Terima", "SPK"];
   const blank = () => ({
     settings: { sekolah: "UPT SD NEGERI 11 PEKUBUAN DOLOK", admin: "Administrator", kepala: "RUMONDANG HOTMAIDA, S.Pd", alamat: "", npsn: "" },
     budgets: [], transactions: [], documents: []
